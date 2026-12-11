@@ -1,4 +1,4 @@
-import os, time, threading, urllib.request, urllib.parse, json
+import os, time, threading, urllib.request, urllib.parse, json, datetime
 from flask import Flask
 
 TOKEN = "8865779878:AAFwYQpnPV-CVrl84es6COTicterNIAsBkM"
@@ -8,7 +8,7 @@ app = Flask(__name__)
 
 @app.route("/")
 def home():
-    return "TRAFI11 V3 Live!"
+    return "TRAFI11 V3 5Min Live"
 
 def send(msg):
     url = f"https://api.telegram.org/bot{TOKEN}/sendMessage"
@@ -18,90 +18,136 @@ def send(msg):
     except Exception as e:
         print("send fail", e)
 
+# 10ta Real Market Pair
 PAIRS = {
-    "EURUSD_otc": "EURUSD=X",
-    "USDJPY_otc": "USDJPY=X",
-    "CADJPY_otc": "CADJPY=X",
-    "GBPUSD_otc": "GBPUSD=X",
-    "AUDUSD_otc": "AUDUSD=X",
+    "EURUSD": "EURUSD=X",
+    "USDJPY": "USDJPY=X",
+    "CADJPY": "CADJPY=X",
+    "GBPUSD": "GBPUSD=X",
+    "AUDUSD": "AUDUSD=X",
+    "EURJPY": "EURJPY=X",
+    "AUDJPY": "AUDJPY=X",
+    "EURGBP": "EURGBP=X",
+    "USDCHF": "USDCHF=X",
+    "GBPJPY": "GBPJPY=X",
 }
 
 last_signal = {k: 0 for k in PAIRS}
+pending = {}
+daily_win = 0
+daily_loss = 0
+daily_list = []
+summary_sent = ""
 
-def get_data(symbol):
-    url = f"https://query1.finance.yahoo.com/v8/finance/chart/{symbol}?interval=1m&range=1d"
+def get_data_5m(symbol):
+    url = f"https://query1.finance.yahoo.com/v8/finance/chart/{symbol}?interval=5m&range=1d"
     req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
     with urllib.request.urlopen(req, timeout=10) as r:
         j = json.loads(r.read().decode())
     res = j["chart"]["result"][0]
     q = res["indicators"]["quote"][0]
     closes = [x for x in q["close"] if x is not None]
-    highs = [x for x in q["high"] if x is not None]
-    lows = [x for x in q["low"] if x is not None]
     opens = [x for x in q["open"] if x is not None]
-    return closes, highs, lows, opens
+    return closes, opens
 
-def rsi(closes, period=14):
+def calc_ema(closes, period):
+    if len(closes) < period:
+        return None
+    k = 2 / (period + 1)
+    ema = closes[0]
+    for c in closes[1:]:
+        ema = c * k + ema * (1 - k)
+    return ema
+
+def calc_rsi(closes, period=14):
     if len(closes) < period + 1:
         return 50
     gains = 0
     losses = 0
-    for i in range(len(closes)-period, len(closes)):
+    for i in range(-period, 0):
         diff = closes[i] - closes[i-1]
         if diff > 0:
             gains += diff
         else:
             losses += -diff
-    if losses == 0:
+    avg_gain = gains / period
+    avg_loss = losses / period
+    if avg_loss == 0:
         return 100
-    rs = (gains/period) / (losses/period)
+    rs = avg_gain / avg_loss
     return 100 - (100 / (1 + rs))
+
+def check_result():
+    global daily_win, daily_loss
+    for pair, info in list(pending.items()):
+        if time.time() - info["time"] < 360:
+            continue
+        try:
+            closes, opens = get_data_5m(info["sym"])
+            nxt = closes[-1]
+            win = (info["dir"] == "CALL" and nxt > info["entry"]) or (info["dir"] == "PUT" and nxt < info["entry"])
+            if win:
+                daily_win += 1
+                daily_list.append(f"✅ {pair} {info['dir']} WIN")
+                send(f"✅ RESULT V3 5M: {pair} {info['dir']} WIN 🟢")
+            else:
+                daily_loss += 1
+                daily_list.append(f"❌ {pair} {info['dir']} LOSS")
+                send(f"❌ RESULT V3 5M: {pair} {info['dir']} LOSS 🔴 - 1 MTG nite paro")
+            del pending[pair]
+        except:
+            del pending[pair]
+
+def daily_summary():
+    global daily_win, daily_loss, daily_list, summary_sent
+    now = datetime.datetime.now() + datetime.timedelta(hours=6)
+    today = now.strftime("%Y-%m-%d")
+    if now.hour == 23 and now.minute >= 59 and summary_sent != today:
+        summary_sent = today
+        total = daily_win + daily_loss
+        rate = int(daily_win * 100 / total) if total > 0 else 0
+        detail = "\n".join(daily_list[-30:]) if daily_list else "Ajke kono signal chilo na"
+        send(f"📊 V3 5M DIN SESH REPORT - {today}\n\nTotal Signal: {total}\n✅ Win: {daily_win}\n❌ Loss: {daily_loss}\n📈 Win Rate: {rate}%\n\n{detail}")
+        daily_win = 0
+        daily_loss = 0
+        daily_list = []
 
 def bot_loop():
     time.sleep(5)
-    send("✅ TRAFI11 V3 ON\nPairs: EURUSD, USDJPY, CADJPY, GBPUSD, AUDUSD\nFibonacci + Market Structure + RSI")
+    send("✅ TRAFI11 V3 ON\n5 Min Trade - EMA + RSI - 10 Pair\nEMA 9/21 + RSI 50\nGreen = CALL | Red = PUT\nWin/Loss + Din Sesh Report asbe")
     while True:
         try:
+            check_result()
+            daily_summary()
             for pair, sym in PAIRS.items():
-                if time.time() - last_signal[pair] < 300:
+                if time.time() - last_signal[pair] < 240:
                     continue
-                closes, highs, lows, opens = get_data(sym)
-                if len(closes) < 60:
+                closes, opens = get_data_5m(sym)
+                if len(closes) < 25:
                     continue
-                swing_high = max(highs[-50:])
-                swing_low = min(lows[-50:])
-                price = closes[-1]
-                r = rsi(closes)
-                diff = swing_high - swing_low
-                if diff == 0:
-                    continue
-                fib_50 = swing_high - diff * 0.50
-                fib_618 = swing_high - diff * 0.618
-                prev_high = max(highs[-10:-5])
-                bos_up = price > prev_high
-                prev_low = min(lows[-10:-5])
-                bos_down = price < prev_low
-                last_green = closes[-1] > opens[-1]
-                last_red = closes[-1] < opens[-1]
+                ema9 = calc_ema(closes, 9)
+                ema21 = calc_ema(closes, 21)
+                rsi = calc_rsi(closes)
+                last_close = closes[-1]
+                last_open = opens[-1]
+                is_green = last_close > last_open
+                is_red = last_close < last_open
                 signal = None
                 reason = ""
-                in_golden_buy = fib_618 <= price <= fib_50
-                if in_golden_buy and r < 35 and bos_up and last_green:
-                    signal = "CALL 🟢"
-                    reason = f"Fib Golden Zone + BOS Up + RSI {round(r,1)}"
-                fib_50_down = swing_low + diff * 0.50
-                fib_618_down = swing_low + diff * 0.618
-                in_golden_sell = fib_50_down <= price <= fib_618_down
-                if in_golden_sell and r > 65 and bos_down and last_red:
-                    signal = "PUT 🔴"
-                    reason = f"Fib Golden Zone + BOS Down + RSI {round(r,1)}"
+                if ema9 > ema21 and rsi > 50 and is_green:
+                    signal = "CALL"
+                    reason = f"5M: EMA UP + RSI {round(rsi,1)} + Green"
+                elif ema9 < ema21 and rsi < 50 and is_red:
+                    signal = "PUT"
+                    reason = f"5M: EMA DOWN + RSI {round(rsi,1)} + Red"
                 if signal:
                     last_signal[pair] = time.time()
-                    msg = f"📈 TRAFI11 SIGNAL V3\n\nPair: {pair}\nDirection: {signal}\nRSI: {round(r,2)}\nReason: {reason}\n\n⏰ PORER candle e trade niba"
-                    send(msg)
+                    pending[pair] = {"dir": signal, "entry": last_close, "time": time.time(), "sym": sym}
+                    emoji = "🟢" if signal == "CALL" else "🔴"
+                    send(f"📈 TRAFI11 SIGNAL V3 5M\n\nPair: {pair}\nTime: 5 Min\nDirection: {signal} {emoji}\nReason: {reason}\n\n⏰ EI choloman 5 Min candle e trade niba - Max 1 MTG")
             time.sleep(60)
         except Exception as e:
-            print("loop error", e)
+            print("loop", e)
             time.sleep(60)
 
 threading.Thread(target=bot_loop, daemon=True).start()
