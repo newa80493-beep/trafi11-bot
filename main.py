@@ -18,7 +18,6 @@ def send(msg):
     except Exception as e:
         print("send fail", e)
 
-# 10ta Real Market Pair
 PAIRS = {
     "EURUSD": "EURUSD=X",
     "USDJPY": "USDJPY=X",
@@ -114,13 +113,13 @@ def daily_summary():
 
 def bot_loop():
     time.sleep(5)
-    send("✅ TRAFI11 V3 ON\n5 Min Trade - EMA + RSI - 10 Pair\nEMA 9/21 + RSI 50\nGreen = CALL | Red = PUT\nWin/Loss + Din Sesh Report asbe")
+    send("✅ TRAFI11 V3 ON\n5 Min Trade - EMA + RSI - 10 Pair\nLoose Mode - Signal Taratari Asbe")
     while True:
         try:
             check_result()
             daily_summary()
             for pair, sym in PAIRS.items():
-                if time.time() - last_signal[pair] < 240:
+                if time.time() - last_signal[pair] < 120:
                     continue
                 closes, opens = get_data_5m(sym)
                 if len(closes) < 25:
@@ -129,17 +128,15 @@ def bot_loop():
                 ema21 = calc_ema(closes, 21)
                 rsi = calc_rsi(closes)
                 last_close = closes[-1]
-                last_open = opens[-1]
-                is_green = last_close > last_open
-                is_red = last_close < last_open
                 signal = None
                 reason = ""
-                if ema9 > ema21 and rsi > 50 and is_green:
+                # Sudhu EMA + RSI, Candle color lagbe na
+                if ema9 > ema21 and rsi > 50:
                     signal = "CALL"
-                    reason = f"5M: EMA UP + RSI {round(rsi,1)} + Green"
-                elif ema9 < ema21 and rsi < 50 and is_red:
+                    reason = f"5M: EMA UP + RSI {round(rsi,1)}"
+                elif ema9 < ema21 and rsi < 50:
                     signal = "PUT"
-                    reason = f"5M: EMA DOWN + RSI {round(rsi,1)} + Red"
+                    reason = f"5M: EMA DOWN + RSI {round(rsi,1)}"
                 if signal:
                     last_signal[pair] = time.time()
                     pending[pair] = {"dir": signal, "entry": last_close, "time": time.time(), "sym": sym}
