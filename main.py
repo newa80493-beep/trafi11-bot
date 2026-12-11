@@ -2,7 +2,7 @@ import os, time, threading, urllib.request, urllib.parse, json, datetime
 from flask import Flask
 
 TOKEN = "8865779878:AAFwYQpnPV-CVrl84es6COTicterNIAsBkM"
-CHAT_ID = "8019002728"
+CHAT_IDS = ["8019002728", "7411205571"]
 
 app = Flask(__name__)
 
@@ -11,12 +11,13 @@ def home():
     return "TRAFI11 V3 5Min Live"
 
 def send(msg):
-    url = f"https://api.telegram.org/bot{TOKEN}/sendMessage"
-    data = urllib.parse.urlencode({"chat_id": CHAT_ID, "text": msg}).encode()
-    try:
-        urllib.request.urlopen(urllib.request.Request(url, data=data), timeout=10)
-    except Exception as e:
-        print("send fail", e)
+    for CHAT_ID in CHAT_IDS:
+        url = f"https://api.telegram.org/bot{TOKEN}/sendMessage"
+        data = urllib.parse.urlencode({"chat_id": CHAT_ID, "text": msg}).encode()
+        try:
+            urllib.request.urlopen(urllib.request.Request(url, data=data), timeout=10)
+        except Exception as e:
+            print("send fail", e)
 
 PAIRS = {
     "EURUSD": "EURUSD=X",
@@ -113,7 +114,7 @@ def daily_summary():
 
 def bot_loop():
     time.sleep(5)
-    send("✅ TRAFI11 V3 ON\n5 Min Trade - EMA + RSI - 10 Pair\nLoose Mode - Signal Taratari Asbe")
+    send("✅ TRAFI11 V3 ON\n5 Min Trade - EMA + RSI - 10 Pair\n2 Jon er jonno ON - Tumi + Vai")
     while True:
         try:
             check_result()
@@ -130,7 +131,6 @@ def bot_loop():
                 last_close = closes[-1]
                 signal = None
                 reason = ""
-                # Sudhu EMA + RSI, Candle color lagbe na
                 if ema9 > ema21 and rsi > 50:
                     signal = "CALL"
                     reason = f"5M: EMA UP + RSI {round(rsi,1)}"
